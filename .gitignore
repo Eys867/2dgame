@@ -1,0 +1,6 @@
+# Godot import cache and editor state
+.godot/
+export.cfg
+export_presets.cfg
+*.tmp
+build/

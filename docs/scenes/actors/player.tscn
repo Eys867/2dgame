@@ -1,0 +1,106 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="Script" path="res://scripts/actors/player/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://scripts/core/state_machine.gd" id="2_machine"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/idle.gd" id="3_idle"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/walk.gd" id="4_walk"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/run.gd" id="5_run"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/jump.gd" id="6_jump"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/attack.gd" id="7_attack"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/jump_attack.gd" id="8_jump_attack"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/run_attack.gd" id="9_run_attack"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/block.gd" id="10_block"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/grab.gd" id="11_grab"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/hurt.gd" id="12_hurt"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/knockdown.gd" id="13_knockdown"]
+[ext_resource type="Script" path="res://scripts/combat/hitbox.gd" id="14_hitbox"]
+[ext_resource type="Script" path="res://scripts/combat/hurtbox.gd" id="15_hurtbox"]
+[ext_resource type="Script" path="res://scripts/actors/player/states/mount.gd" id="16_mount"]
+
+[sub_resource type="RectangleShape2D" id="Shape_hurtbox"]
+size = Vector2(18, 30)
+
+[sub_resource type="RectangleShape2D" id="Shape_sword"]
+size = Vector2(24, 18)
+
+[node name="Player" type="CharacterBody2D"]
+script = ExtResource("1_player")
+
+[node name="Shadow" type="Sprite2D" parent="."]
+z_index = -1
+
+[node name="Shield" type="Sprite2D" parent="."]
+visible = false
+z_index = 1
+
+[node name="Slash" type="Sprite2D" parent="."]
+visible = false
+z_index = 2
+
+[node name="Body" type="Sprite2D" parent="."]
+
+[node name="Hurtbox" type="Area2D" parent="."]
+collision_layer = 128
+collision_mask = 0
+monitoring = false
+script = ExtResource("15_hurtbox")
+actor = NodePath("..")
+
+[node name="Shape" type="CollisionShape2D" parent="Hurtbox"]
+position = Vector2(0, -15)
+shape = SubResource("Shape_hurtbox")
+
+[node name="Hitboxes" type="Node2D" parent="."]
+
+[node name="Sword" type="Area2D" parent="Hitboxes"]
+collision_layer = 16
+collision_mask = 8
+monitoring = false
+monitorable = false
+script = ExtResource("14_hitbox")
+attacker = NodePath("../..")
+
+[node name="Shape" type="CollisionShape2D" parent="Hitboxes/Sword"]
+position = Vector2(18, -16)
+shape = SubResource("Shape_sword")
+
+[node name="StateMachine" type="Node" parent="."]
+script = ExtResource("2_machine")
+actor = NodePath("..")
+initial_state = NodePath("Idle")
+
+[node name="Idle" type="Node" parent="StateMachine"]
+script = ExtResource("3_idle")
+
+[node name="Walk" type="Node" parent="StateMachine"]
+script = ExtResource("4_walk")
+
+[node name="Run" type="Node" parent="StateMachine"]
+script = ExtResource("5_run")
+
+[node name="Jump" type="Node" parent="StateMachine"]
+script = ExtResource("6_jump")
+
+[node name="Attack" type="Node" parent="StateMachine"]
+script = ExtResource("7_attack")
+
+[node name="JumpAttack" type="Node" parent="StateMachine"]
+script = ExtResource("8_jump_attack")
+
+[node name="RunAttack" type="Node" parent="StateMachine"]
+script = ExtResource("9_run_attack")
+
+[node name="Block" type="Node" parent="StateMachine"]
+script = ExtResource("10_block")
+
+[node name="Grab" type="Node" parent="StateMachine"]
+script = ExtResource("11_grab")
+
+[node name="Hurt" type="Node" parent="StateMachine"]
+script = ExtResource("12_hurt")
+
+[node name="Knockdown" type="Node" parent="StateMachine"]
+script = ExtResource("13_knockdown")
+
+[node name="Mount" type="Node" parent="StateMachine"]
+script = ExtResource("16_mount")
