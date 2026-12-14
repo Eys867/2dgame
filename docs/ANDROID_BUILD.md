@@ -82,6 +82,21 @@ adb install -r build/blood_axe.apk
 adb logcat | grep -i godot
 ```
 
+## 5.1 Ошибки, которые Godot не показывает понятно
+
+Проверено на этом проекте:
+
+1. `Cannot export project with preset "Android" due to configuration errors:` и пустой список.
+   Причина: в `project.godot` нет `rendering/textures/vram_compression/import_etc2_astc=true`.
+   Уже включено. Без этого Android-экспорт запрещён, а сообщение пустое.
+2. `All located 'apksigner' tools ... failed to execute` → APK соберётся, но будет без подписи,
+   и телефон его не поставит. `apksigner.bat` нужен `java` в `PATH`: задай `JAVA_HOME`
+   и добавь `<JDK>/bin` в `PATH` перед запуском Godot.
+3. `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user` на Xiaomi/Redmi:
+   включи в настройках разработчика «Установка через USB» (Install via USB).
+   Без этого `adb install` не работает, но APK можно поставить вручную:
+   `adb push build/blood_axe.apk /sdcard/Download/`, затем открыть файл на телефоне и нажать «Установить».
+
 ## 6. Проверка на телефоне
 
 1. Запусти игру, проверь ландшафт и что HUD не перекрывает игрока.
