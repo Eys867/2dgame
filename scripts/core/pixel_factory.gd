@@ -1,16 +1,11 @@
 class_name PixelFactory
 extends RefCounted
-## Процедурная пиксель-арт графика.
+## Процедурная пиксель-арт графика (стиль нуар).
 ##
-## Внешних спрайтов в проекте нет, поэтому все текстуры строятся в рантайме:
-## из ASCII-карты (from_ascii), градиента (vertical_gradient),
-## мягкой тени (soft_ellipse) или сплошной заливки (solid).
-## Это позволяет запускать игру без отсутствующих файлов.
+## Все текстуры строятся в рантайме из ASCII-карт и математических масок,
+## что позволяет запускать игру без внешних файлов ассетов.
 
 
-## Собирает ImageTexture из ASCII-карты.
-## rows: массив строк одинаковой длины; palette: символ -> Color.
-## Символы, которых нет в palette, считаются прозрачными.
 static func from_ascii(rows: PackedStringArray, palette: Dictionary) -> ImageTexture:
 	if rows.is_empty():
 		return ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_RGBA8))
@@ -27,13 +22,11 @@ static func from_ascii(rows: PackedStringArray, palette: Dictionary) -> ImageTex
 				continue
 			var symbol: String = row[x]
 			if palette.has(symbol):
-				var color: Color = palette[symbol]
-				image.set_pixel(x, y, color)
+				image.set_pixel(x, y, palette[symbol])
 
 	return ImageTexture.create_from_image(image)
 
 
-## Мягкая эллиптическая тень (нужна для чтения позиции в 2.5D).
 static func soft_ellipse(width: int, height: int, color: Color) -> ImageTexture:
 	var image: Image = Image.create(maxi(width, 2), maxi(height, 2), false, Image.FORMAT_RGBA8)
 	var center_x: float = (image.get_width() - 1) * 0.5
@@ -52,7 +45,6 @@ static func soft_ellipse(width: int, height: int, color: Color) -> ImageTexture:
 	return ImageTexture.create_from_image(image)
 
 
-## Вертикальный градиент (небо, шкалы интерфейса).
 static func vertical_gradient(width: int, height: int, top: Color, bottom: Color) -> ImageTexture:
 	var image: Image = Image.create(maxi(width, 1), maxi(height, 1), false, Image.FORMAT_RGBA8)
 	var steps: float = float(maxi(height - 1, 1))
@@ -66,15 +58,13 @@ static func vertical_gradient(width: int, height: int, top: Color, bottom: Color
 	return ImageTexture.create_from_image(image)
 
 
-## Сплошной прямоугольник (для отладочных хитбоксов и полосок).
 static func solid(width: int, height: int, color: Color) -> ImageTexture:
 	var image: Image = Image.create(maxi(width, 1), maxi(height, 1), false, Image.FORMAT_RGBA8)
 	image.fill(color)
 	return ImageTexture.create_from_image(image)
 
 
-## Дуга удара мечом: след клинка перед персонажем (спрайт смотрит вправо).
-## Используется как быстрый визуальный отклик на попадание без листов анимации.
+## Нуарная дуга удара: острая стальная кромка с дымчатым шлейфом.
 static func slash_arc(width: int, height: int, color: Color) -> ImageTexture:
 	var image: Image = Image.create(maxi(width, 2), maxi(height, 2), false, Image.FORMAT_RGBA8)
 	image.fill(Color(0.0, 0.0, 0.0, 0.0))
@@ -85,14 +75,28 @@ static func slash_arc(width: int, height: int, color: Color) -> ImageTexture:
 	for y: int in image.get_height():
 		for x: int in image.get_width():
 			var distance: float = Vector2(float(x), float(y)).distance_to(center)
-			if distance < 3.0 or distance > radius + 3.0:
+			if distance < 4.0 or distance > radius + 2.0:
 				continue
 			var angle: float = absf(atan2(float(y) - center.y, float(x) - center.x))
-			if angle > 1.0:
+			if angle > 1.05:
 				continue
-			# Чем ближе к внешнему краю дуги, тем ярче пиксель.
-			var thickness: float = smoothstep(radius - 5.0, radius, distance)
-			var fade: float = 1.0 - angle / 1.1
-			image.set_pixel(x, y, Color(color.r, color.g, color.b, color.a * thickness * fade))
+			var edge: float = smoothstep(radius - 2.2, radius, distance)
+			var trail: float = smoothstep(radius - 7.0, radius - 1.5, distance) * 0.45
+			var fade: float = 1.0 - angle / 1.15
+			var pixel_color: Color = Color.WHITE.lerp(color, 0.65) if edge > 0.6 else color
+			var alpha: float = clampf((edge + trail) * fade, 0.0, 1.0) * color.a
+			image.set_pixel(x, y, Color(pixel_color.r, pixel_color.g, pixel_color.b, alpha))
 
+	return ImageTexture.create_from_image(image)
+
+
+## Косой штрих дождя для атмосферного фона.
+static func rain_streak(length: int, color: Color) -> ImageTexture:
+	var size: int = maxi(length, 4)
+	var image: Image = Image.create(size, size, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.0, 0.0, 0.0, 0.0))
+	for i: int in size:
+		var px: int = clampi(size - 1 - i / 2, 0, size - 1)
+		var alpha: float = (1.0 - float(i) / float(size)) * color.a
+		image.set_pixel(px, i, Color(color.r, color.g, color.b, alpha))
 	return ImageTexture.create_from_image(image)

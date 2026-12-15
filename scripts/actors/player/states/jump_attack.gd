@@ -11,6 +11,7 @@ func enter(_previous: State) -> void:
 	if _player == null:
 		return
 	_player.set_pose(Player.Pose.ATTACK)
+	_player.set_attack_phase(Player.AttackPhase.ACTIVE)
 	_player.show_slash(true)
 	_player.enable_attack_hitbox(12, 80.0, 0.35, true)
 

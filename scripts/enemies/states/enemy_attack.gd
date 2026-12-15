@@ -16,6 +16,7 @@ func enter(_previous: State) -> void:
 	_timer = 0.0
 	if _enemy != null:
 		_enemy.update_facing()
+		_enemy.set_attack_phase(Enemy.AttackPhase.WINDUP)
 		_enemy.show_slash(false)
 
 func exit() -> void:
@@ -36,12 +37,14 @@ func physics_update(delta: float) -> void:
 			if _timer >= float(_enemy.profile_value("windup")):
 				_phase = Phase.ACTIVE
 				_timer = 0.0
+				_enemy.set_attack_phase(Enemy.AttackPhase.ACTIVE)
 				_enemy.begin_attack()
 				_enemy.show_slash(true)
 		Phase.ACTIVE:
 			if _timer >= float(_enemy.profile_value("active")):
 				_phase = Phase.RECOVER
 				_timer = 0.0
+				_enemy.set_attack_phase(Enemy.AttackPhase.RECOVER)
 				_enemy.end_attack()
 		Phase.RECOVER:
 			if _timer >= float(_enemy.profile_value("recover")):

@@ -65,12 +65,14 @@ func _start_hit() -> void:
 	_timer = 0.0
 	_queued = false
 	_player.set_pose(Player.Pose.ATTACK)
+	_player.set_attack_phase(Player.AttackPhase.WINDUP)
 	_player.show_slash(false)
 	_player.step_forward(3.0)
 
 func _begin_active() -> void:
 	_phase = Phase.ACTIVE
 	_timer = 0.0
+	_player.set_attack_phase(Player.AttackPhase.ACTIVE)
 	_player.show_slash(true)
 	# Удары 1-2 лёгкие, удар 3 — тяжёлый, с knockdown.
 	if _hit_index < COMBO_HITS - 1:
@@ -81,6 +83,7 @@ func _begin_active() -> void:
 func _end_active() -> void:
 	_phase = Phase.RECOVER
 	_timer = 0.0
+	_player.set_attack_phase(Player.AttackPhase.RECOVER)
 	_player.disable_attack_hitbox()
 	_player.show_slash(false)
 

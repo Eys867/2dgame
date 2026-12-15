@@ -1,20 +1,16 @@
 class_name Enemy
 extends CharacterBody2D
-## Базовый враг (Этап 4).
-##
-## Один скрипт и одна сцена на два типа: скелет-мечник (быстрый, лёгкий)
-## и рыцарь с дубиной (медленный, тяжёлый, сбивает с ног).
-##
-## ИИ: подходит по дуге со своей стороны (фланг), выдерживает дистанцию,
-## если атаковать сейчас нельзя, и бьёт только по разрешению
-## AttackCoordinator — враги атакуют по очереди.
+## Базовый враг (стиль нуар, многокадровая анимация).
 
 signal died(enemy: Enemy)
 
 enum EnemyType { SKELETON, KNIGHT }
+enum AttackPhase { WINDUP, ACTIVE, RECOVER }
 
 const FLANK_DISTANCE: float = 70.0
 const DEATH_FADE: float = 0.45
+const IDLE_FRAME_TIME: float = 0.45
+const WALK_FRAME_TIME: float = 0.13
 const LOOT_SCENE: String = "res://scenes/pickups/pickup.tscn"
 
 const PROFILES: Dictionary = {
@@ -30,7 +26,7 @@ const PROFILES: Dictionary = {
 		"recover": 0.45,
 		"cooldown": 1.0,
 		"knockdown": false,
-		"scale": 2.0,
+		"scale": 1.9,
 		"mana_drops": 1,
 		"meat_chance": 0.25,
 	},
@@ -46,71 +42,519 @@ const PROFILES: Dictionary = {
 		"recover": 0.6,
 		"cooldown": 1.6,
 		"knockdown": true,
-		"scale": 2.2,
+		"scale": 2.0,
 		"mana_drops": 2,
 		"meat_chance": 0.45,
 	},
 }
 
+# --- Скелет: нуар-головорез (18x20) ---
 const SKELETON_PALETTE: Dictionary = {
-	"B": Color("#e6e0cd"),  # кости
-	"D": Color("#2a2733"),  # глазницы
+	"B": Color("#d8d5c9"),  # кость
+	"M": Color("#8a877e"),  # тень кости
+	"D": Color("#09090d"),  # глазницы и глубокая тень
+	"R": Color("#cfd6e6"),  # серебристый блик
+	"C": Color("#1b1d26"),  # рваное пальто
+	"E": Color("#b81d2a"),  # багровая искра в глазницах
+	"W": Color("#eef2fa"),  # сталь клинка
 }
 
-const SKELETON_ART: PackedStringArray = [
-	"....BBBB....",
-	"...BBBBBB...",
-	"...BDDDBB...",
-	"...BDDBBB...",
-	"...BBBBBB...",
-	"....BBBB....",
-	"...BBBBBB...",
-	"..BBBBBBBB..",
-	"..BDBDBDBB..",
-	"..BBBBBBBB..",
-	"..BDBDBDBB..",
-	"...BBBBBB...",
-	"...BBBBBB...",
-	"....B..B....",
-	"....B..B....",
-	"....B..B....",
-	"....B..B....",
-	"...BB..BB...",
-	"...BB..BB...",
-	"..BBB..BBB..",
+const SKEL_IDLE_A: PackedStringArray = [
+	"......BBBBBB......",
+	".....RBBBBBBB.....",
+	".....BBDDBBDB.....",
+	".....BBDEDBDEB....",
+	"......BBBBBB......",
+	".......MMMM.......",
+	"....CCCCCCCCCC....",
+	"...RCCBBBBBBCCR...",
+	"...CCBMDBBMBDCC...",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC....CC.....",
+	".....BB....BB.....",
+	".....MM....MM.....",
+	".....BB....BB.....",
+	"....BBB....BBB....",
+	"...BBBB....BBBB...",
+	"..................",
+	"..................",
 ]
 
+const SKEL_IDLE_B: PackedStringArray = [
+	"..................",
+	"......BBBBBB......",
+	".....RBBBBBBB.....",
+	".....BBDDBBDB.....",
+	".....BBDEDBDEB....",
+	"......BBBBBB......",
+	".......MMMM.......",
+	"....CCCCCCCCCC....",
+	"...RCCBBBBBBCCR...",
+	"...CCBMDBBMBDCC...",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC....CC.....",
+	".....BB....BB.....",
+	".....MM....MM.....",
+	".....BB....BB.....",
+	"....BBB....BBB....",
+	"...BBBB....BBBB...",
+	"..................",
+]
+
+const SKEL_WALK_0: PackedStringArray = [
+	"......BBBBBB......",
+	".....RBBBBBBB.....",
+	".....BBDDBBDB.....",
+	".....BBDEDBDEB....",
+	"......BBBBBB......",
+	".......MMMM.......",
+	"....CCCCCCCCCC....",
+	"...RCCBBBBBBCCR...",
+	"..CCCBMDBBMBDCCC..",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC....CC.....",
+	"....BB......BB....",
+	"...MM........MM...",
+	"...BB........BB...",
+	"..BBB........BBB..",
+	"..BBBB.......BBBB.",
+	"..................",
+	"..................",
+]
+
+const SKEL_WALK_1: PackedStringArray = [
+	"..................",
+	"......BBBBBB......",
+	".....RBBBBBBB.....",
+	".....BBDDBBDB.....",
+	".....BBDEDBDEB....",
+	"......BBBBBB......",
+	".......MMMM.......",
+	"....CCCCCCCCCC....",
+	"...RCCBBBBBBCCR...",
+	"...CCBMDBBMBDCC...",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC...CC......",
+	".....BB...BB......",
+	".....MM...MM......",
+	".....BB...BB......",
+	"....BBB...BBB.....",
+	"...BBBB...BBBB....",
+	"..................",
+]
+
+const SKEL_WALK_2: PackedStringArray = [
+	"......BBBBBB......",
+	".....RBBBBBBB.....",
+	".....BBDDBBDB.....",
+	".....BBDEDBDEB....",
+	"......BBBBBB......",
+	".......MMMM.......",
+	"....CCCCCCCCCC....",
+	"...RCCBBBBBBCCR...",
+	"...CCBMDBBMBDCC...",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC...CC......",
+	"....BB.....BB.....",
+	"....MM.....MM.....",
+	"....BB.....BB.....",
+	"...BBB.....BBB....",
+	"...BBBB....BBBB...",
+	"..................",
+	"..................",
+]
+
+const SKEL_WALK_3: PackedStringArray = SKEL_WALK_1
+
+const SKEL_ATK_WINDUP: PackedStringArray = [
+	"....BBBBBB........",
+	"...RBBBBBBB.......",
+	"...BBDDBBDB.......",
+	"...BBDEDBDEB......",
+	"....BBBBBB........",
+	".....MMMM.........",
+	".WWCCCCCCCCCC.....",
+	"WWWCCBBBBBBCC.....",
+	"W..CCBMDBBMBDC....",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC....CC.....",
+	"....BB......BB....",
+	"....MM......MM....",
+	"...BBB......BBB...",
+	"..BBBB......BBBB..",
+	"..................",
+	"..................",
+	"..................",
+]
+
+const SKEL_ATK_ACTIVE: PackedStringArray = [
+	".......BBBBBB.....",
+	"......RBBBBBBB....",
+	"......BBDDBBDB....",
+	"......BBDEDBDEB...",
+	".......BBBBBB.....",
+	"........MMMM......",
+	".....CCCCCCCCCC...",
+	"...RCCBBBBBBWWWWWW",
+	"...CCBMDBBMBWWWWWR",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	"....CCCCCCCCCC....",
+	".....CC....CC.....",
+	"....BB......BB....",
+	"...MM........MM...",
+	"...BB........BB...",
+	"..BBB........BBB..",
+	"..................",
+	"..................",
+	"..................",
+]
+
+const SKEL_ATK_RECOVER: PackedStringArray = [
+	".......BBBBBB.....",
+	"......RBBBBBBB....",
+	"......BBDDBBDB....",
+	"......BBDEDBDEB...",
+	".......BBBBBB.....",
+	"........MMMM......",
+	".....CCCCCCCCCC...",
+	"....CCBBBBBBCCR...",
+	"...CCBMDBBMBDCWW..",
+	"...CCBBBBBBBBCCWW.",
+	"....CCBMDBMBCC..W.",
+	"....CCCCCCCCCC....",
+	".....CC....CC.....",
+	".....BB....BB.....",
+	".....MM....MM.....",
+	"....BBB....BBB....",
+	"...BBBB....BBBB...",
+	"..................",
+	"..................",
+	"..................",
+]
+
+const SKEL_HURT: PackedStringArray = [
+	"....BBBBBB........",
+	"...RBBBBBBB.......",
+	"...BBDDBBDB.......",
+	"...BBDEDBDEB......",
+	"....BBBBBB........",
+	".....MMMM.........",
+	"..CCCCCCCCCC......",
+	".RCCBBBBBBCCR.....",
+	"..CCBMDBBMBDCC....",
+	"...CCBBBBBBBBCC...",
+	"....CCBMDBMBCC....",
+	".....CC....CC.....",
+	".....BB....BB.....",
+	"....MM......MM....",
+	"...BBB......BBB...",
+	"..BBBB......BBBB..",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+]
+
+const SKEL_KNOCKDOWN: PackedStringArray = [
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"...BBBBBB.........",
+	"..RBBBBBBB........",
+	"..BBDEDBDEBCCCCCCC",
+	"...BBBBBBMMCCCCCCC",
+	"....CCCCCCCCBBBBBB",
+	".....CCCCCCCMMMBBB",
+	"..................",
+	"..................",
+]
+
+# --- Рыцарь: синдикатный громила (20x22) ---
 const KNIGHT_PALETTE: Dictionary = {
-	"D": Color("#2f2b3d"),  # броня
-	"G": Color("#c9a227"),  # забрало
-	"C": Color("#7d2230"),  # плащ
-	"B": Color("#8a8698"),  # блик металла
+	"D": Color("#0d0e14"),  # чёрная броня
+	"C": Color("#1d202b"),  # тёмный металл
+	"M": Color("#3a4052"),  # грани брони
+	"R": Color("#d5dce8"),  # серебристый кант
+	"G": Color("#e09f3e"),  # янтарный визор
+	"T": Color("#8c1c28"),  # багровый плащ
+	"K": Color("#060709"),  # сапоги
+	"W": Color("#e8edf5"),  # сталь дубины/тесака
 }
 
-const KNIGHT_ART: PackedStringArray = [
-	"..DDDDDDDDDD..",
-	".DDDDDDDDDDDD.",
-	".DDGGGGGGGGDD.",
-	".DDGGGGGGGGDD.",
-	".DDDDDDDDDDDD.",
-	"..DDDCCCCDDD..",
-	".DDDDCCCCDDDD.",
-	"DDDDDCCCCDDDDD",
-	"DDBDDCCCCDDBDD",
-	"DDDDDCCCCDDDDD",
-	"..DDDCCCCDDD..",
-	"..DDDCCCCDDD..",
-	"...DDCCCCDD...",
-	"...DDCCCCDD...",
-	"...DDCCCCDD...",
-	"...DD.CC.DD...",
-	"...DD.CC.DD...",
-	"..DDD.CC.DDD..",
-	"..DDD....DDD..",
-	".DDDD....DDDD.",
+const KNIGHT_IDLE_A: PackedStringArray = [
+	"....RRRRRRRRRR......",
+	"...RDDDDDDDDDDR.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDDDDDDDDDDD.....",
+	"..RRDDDTTTTDDDRR....",
+	".CCDDDDTTTTDDDDCC...",
+	"CCCDDDDDTTTDDDDCCC..",
+	"CMMDDDDDTTTDDDDMMC..",
+	"CCCDDDDDTTTDDDDCCC..",
+	".CCDDDDTTTTDDDDCC...",
+	"..DDDDDTTTTDDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"...DDDDDDDDDDDD.....",
+	"...DDDD....DDDD.....",
+	"...CCCC....CCCC.....",
+	"...DDDD....DDDD.....",
+	"..KKKKK....KKKKK....",
+	"..KKKKK....KKKKK....",
+	"....................",
+	"....................",
+	"....................",
 ]
 
-## Тип задаётся до добавления в дерево (из спавнера волн).
+const KNIGHT_IDLE_B: PackedStringArray = [
+	"....................",
+	"....RRRRRRRRRR......",
+	"...RDDDDDDDDDDR.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDDDDDDDDDDD.....",
+	"..RRDDDTTTTDDDRR....",
+	".CCDDDDTTTTDDDDCC...",
+	"CCCDDDDDTTTDDDDCCC..",
+	"CMMDDDDDTTTDDDDMMC..",
+	"CCCDDDDDTTTDDDDCCC..",
+	".CCDDDDTTTTDDDDCC...",
+	"..DDDDDTTTTDDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"...DDDDDDDDDDDD.....",
+	"...DDDD....DDDD.....",
+	"...CCCC....CCCC.....",
+	"...DDDD....DDDD.....",
+	"..KKKKK....KKKKK....",
+	"..KKKKK....KKKKK....",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_WALK_0: PackedStringArray = [
+	"....RRRRRRRRRR......",
+	"...RDDDDDDDDDDR.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDDDDDDDDDDD.....",
+	"..RRDDDTTTTDDDRR....",
+	".CCDDDDTTTTDDDDCC...",
+	"CCCDDDDDTTTDDDDCCC..",
+	"CMMDDDDDTTTDDDDMMC..",
+	"CCCDDDDDTTTDDDDCCC..",
+	".CCDDDDTTTTDDDDCC...",
+	"..DDDDDTTTTDDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"...DDDD....DDDD.....",
+	"..CCCC......CCCC....",
+	"..DDDD......DDDD....",
+	".KKKKK......KKKKK...",
+	".KKKKK......KKKKK...",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_WALK_1: PackedStringArray = [
+	"....................",
+	"....RRRRRRRRRR......",
+	"...RDDDDDDDDDDR.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDDDDDDDDDDD.....",
+	"..RRDDDTTTTDDDRR....",
+	".CCDDDDTTTTDDDDCC...",
+	"CCCDDDDDTTTDDDDCCC..",
+	"CMMDDDDDTTTDDDDMMC..",
+	"CCCDDDDDTTTDDDDCCC..",
+	".CCDDDDTTTTDDDDCC...",
+	"..DDDDDTTTTDDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"....DDDD..DDDD......",
+	"....CCCC..CCCC......",
+	"....DDDD..DDDD......",
+	"...KKKKK..KKKKK.....",
+	"...KKKKK..KKKKK.....",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_WALK_2: PackedStringArray = [
+	"....RRRRRRRRRR......",
+	"...RDDDDDDDDDDR.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDGGGGGGGGDD.....",
+	"...DDDDDDDDDDDD.....",
+	"..RRDDDTTTTDDDRR....",
+	".CCDDDDTTTTDDDDCC...",
+	"CCCDDDDDTTTDDDDCCC..",
+	"CMMDDDDDTTTDDDDMMC..",
+	"CCCDDDDDTTTDDDDCCC..",
+	".CCDDDDTTTTDDDDCC...",
+	"..DDDDDTTTTDDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"....DDDD..DDDD......",
+	"...CCCC....CCCC.....",
+	"...DDDD....DDDD.....",
+	"..KKKKK....KKKKK....",
+	"..KKKKK....KKKKK....",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_WALK_3: PackedStringArray = KNIGHT_WALK_1
+
+const KNIGHT_ATK_WINDUP: PackedStringArray = [
+	"..WWWW..............",
+	"..WWWWRRRRRRRR......",
+	"..WWWRDDDDDDDDDR....",
+	"...W.DDGGGGGGGGD....",
+	".....DDDDDDDDDDD....",
+	"...RRDDDTTTTDDDR....",
+	"..CCDDDDTTTTDDDD....",
+	".CCCDDDDDTTTDDDD....",
+	".CMMDDDDDTTTDDDD....",
+	"..CCDDDDTTTTDDDD....",
+	"...DDDDDTTTTDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"...DDDD....DDDD.....",
+	"..CCCC......CCCC....",
+	"..DDDD......DDDD....",
+	".KKKKK......KKKKK...",
+	".KKKKK......KKKKK...",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_ATK_ACTIVE: PackedStringArray = [
+	".....RRRRRRRRRR.....",
+	"....RDDDDDDDDDDR....",
+	"....DDGGGGGGGGDD....",
+	"....DDGGGGGGGGDD....",
+	"....DDDDDDDDDDDD....",
+	"...RRDDDTTTTDDDRR...",
+	"..CCDDDDTTTTDDDDCC..",
+	".CCCDDDDDTTTDDDDWWWW",
+	".CMMDDDDDTTTDDDDWWWR",
+	"..CCDDDDTTTTDDDDWWWW",
+	"...DDDDDTTTTDDDD....",
+	"...DDDDTTTTDDDD.....",
+	"...DDDD....DDDD.....",
+	"..CCCC......CCCC....",
+	"..DDDD......DDDD....",
+	".KKKKK......KKKKK...",
+	".KKKKK......KKKKK...",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_ATK_RECOVER: PackedStringArray = [
+	".....RRRRRRRRRR.....",
+	"....RDDDDDDDDDDR....",
+	"....DDGGGGGGGGDD....",
+	"....DDGGGGGGGGDD....",
+	"....DDDDDDDDDDDD....",
+	"...RRDDDTTTTDDDRR...",
+	"..CCDDDDTTTTDDDDCC..",
+	".CCCDDDDDTTTDDDDCC..",
+	".CMMDDDDDTTTDDDDWW..",
+	"..CCDDDDTTTTDDDDWWW.",
+	"...DDDDDTTTTDDDD.WW.",
+	"...DDDDTTTTDDDD.....",
+	"....DDDD..DDDD......",
+	"....CCCC..CCCC......",
+	"....DDDD..DDDD......",
+	"...KKKKK..KKKKK.....",
+	"...KKKKK..KKKKK.....",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_HURT: PackedStringArray = [
+	"..RRRRRRRRRR........",
+	".RDDDDDDDDDDR.......",
+	".DDGGGGGGGGDD.......",
+	".DDGGGGGGGGDD.......",
+	".DDDDDDDDDDDD.......",
+	"RRDDDTTTTDDDRR......",
+	"CCDDDDTTTTDDDDCC....",
+	"CMMDDDDTTTDDDDCC....",
+	"CCCDDDDTTTDDDDCC....",
+	".DDDDDTTTTDDDD......",
+	"..DDDDTTTTDDDD......",
+	"..DDDD....DDDD......",
+	"..CCCC....CCCC......",
+	".KKKKK....KKKKK.....",
+	".KKKKK....KKKKK.....",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+]
+
+const KNIGHT_KNOCKDOWN: PackedStringArray = [
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+	"..RRRRRRR...........",
+	".RDDDDDDDDR.........",
+	".DDGGGGGGGDDDDDDDDDD",
+	".DDDDDDDDDTTTTTTTTDD",
+	"..DDDDDDDDCCCCCKKKKK",
+	"..DDDDDDDDCCCCCKKKKK",
+	"....................",
+	"....................",
+	"....................",
+]
+
 @export var enemy_type: EnemyType = EnemyType.SKELETON
 
 @onready var body: Sprite2D = $Body
@@ -135,8 +579,11 @@ var _health_multiplier: float = 1.0
 var _flash_timer: float = 0.0
 var _slash_visible: bool = false
 var _sprite_scale: float = 2.0
-var _body_texture: Texture2D
-var _stun_timer: float = 0.0
+var _textures: Dictionary = {}
+var _attack_phase: AttackPhase = AttackPhase.WINDUP
+var _anim_time: float = 0.0
+var _prev_position: Vector2 = Vector2.ZERO
+var _is_moving: bool = false
 
 func configure(type: EnemyType, health_multiplier: float = 1.0) -> void:
 	enemy_type = type
@@ -151,37 +598,36 @@ func _ready() -> void:
 	health = max_health
 	_sprite_scale = float(_profile["scale"])
 	if _health_multiplier >= 3.0:
-		_sprite_scale *= 1.25  # мини-босс крупнее обычного рыцаря
+		_sprite_scale *= 1.25
 
-	_body_texture = PixelFactory.from_ascii(
-		SKELETON_ART if enemy_type == EnemyType.SKELETON else KNIGHT_ART,
-		SKELETON_PALETTE if enemy_type == EnemyType.SKELETON else KNIGHT_PALETTE
-	)
-	body.texture = _body_texture
+	_build_textures()
 	body.scale = Vector2(_sprite_scale, _sprite_scale)
 
-	shadow.texture = PixelFactory.soft_ellipse(30, 10, Color(0.0, 0.0, 0.0, 0.8))
+	shadow.texture = PixelFactory.soft_ellipse(32, 10, Color(0.0, 0.0, 0.0, 0.85))
 	shadow.position.y = -2.0
-	slash.texture = PixelFactory.slash_arc(34, 20, Color("#ffe9c2"))
+	slash.texture = PixelFactory.slash_arc(34, 20, Color("#e8edf7", 0.9))
 
 	attack_hitbox.attacker = self
 	attack_hitbox.deactivate()
 	hurtbox.actor = self
 	hurtbox.damaged.connect(_on_hurtbox_damaged)
 
-	# Своя сторона обхода и своя линия по глубине: враги не слипаются в кучу.
 	preferred_side = 1 if randf() > 0.5 else -1
 	depth_offset = randf_range(-18.0, 18.0)
+	_anim_time = randf() * 2.0
+	_prev_position = position
 
 	target = get_tree().get_first_node_in_group("player") as Node2D
-	_update_visuals()
+	_update_visuals(0.0)
 
 func _physics_process(delta: float) -> void:
 	_flash_timer = maxf(_flash_timer - delta, 0.0)
+	_prev_position = position
 	machine.physics_update(delta)
-	_update_visuals()
+	_is_moving = position.distance_squared_to(_prev_position) > 0.01
+	_update_visuals(delta)
 
-# --- API для состояний и спавнера ---
+# --- API ---
 
 func is_alive() -> bool:
 	return _alive
@@ -192,14 +638,15 @@ func profile_value(key: String) -> Variant:
 func attack_range() -> float:
 	return float(_profile["attack_range"])
 
-## Можно ли начинать новую атаку (после своей паузы).
 func can_attack() -> bool:
 	return Time.get_ticks_msec() / 1000.0 >= next_attack_time
 
 func start_attack_cooldown() -> void:
 	next_attack_time = Time.get_ticks_msec() / 1000.0 + float(_profile["cooldown"])
 
-## Стоит ли враг в зоне удара по X и по глубине.
+func set_attack_phase(phase: AttackPhase) -> void:
+	_attack_phase = phase
+
 func is_in_attack_position() -> bool:
 	if target == null or not is_instance_valid(target):
 		return false
@@ -211,7 +658,6 @@ func update_facing() -> void:
 		return
 	facing = 1 if target.global_position.x >= global_position.x else -1
 
-## Подход по дуге со своей стороны: сначала обход, потом сближение.
 func chase(delta: float) -> void:
 	if target == null or not is_instance_valid(target):
 		return
@@ -220,7 +666,6 @@ func chase(delta: float) -> void:
 	var dx: float = target.global_position.x - global_position.x
 	var desired_x: float
 	if absf(dx) > FLANK_DISTANCE:
-		# Издалека идём не в лоб, а по своей стороне — эффект фланга.
 		desired_x = target.global_position.x + float(preferred_side) * FLANK_DISTANCE
 	else:
 		desired_x = target.global_position.x + float(preferred_side) * attack_range() * 0.7
@@ -238,7 +683,6 @@ func chase(delta: float) -> void:
 		position.y + signf(desired_y - global_position.y) * speed * depth_factor * delta
 	)
 
-## Держать дистанцию, пока право на атаку занято другим врагом.
 func hold_distance(delta: float) -> void:
 	if target == null or not is_instance_valid(target):
 		return
@@ -251,7 +695,6 @@ func hold_distance(delta: float) -> void:
 			16.0,
 			GameConfig.LEVEL_LENGTH - 16.0
 		)
-	# Небольшое покачивание по глубине, чтобы не стоять стеной.
 	var sway: float = sin(Time.get_ticks_msec() / 1000.0 * 2.0 + float(get_instance_id() % 50)) * 10.0
 	var desired_y: float = target.global_position.y + sway
 	position.y = GameConfig.clamp_depth(
@@ -261,13 +704,10 @@ func hold_distance(delta: float) -> void:
 # --- Бой ---
 
 func begin_attack() -> void:
-	var damage: int = int(_profile["damage"])
-	var knockback: float = float(_profile["knockback"])
-	var knockdown: bool = bool(_profile["knockdown"])
-	attack_hitbox.damage = damage
-	attack_hitbox.knockback = knockback
+	attack_hitbox.damage = int(_profile["damage"])
+	attack_hitbox.knockback = float(_profile["knockback"])
 	attack_hitbox.hit_stun = 0.3
-	attack_hitbox.knockdown = knockdown
+	attack_hitbox.knockdown = bool(_profile["knockdown"])
 	attack_hitbox.activate()
 
 func end_attack() -> void:
@@ -287,7 +727,6 @@ func receive_hit(hit: HitData) -> void:
 
 	health = maxi(health - hit.damage, 0)
 	_flash_timer = 0.18
-	# Отлетаем от того, кто ударил.
 	var direction: int = 1
 	if hit.source != null and is_instance_valid(hit.source):
 		direction = 1 if global_position.x >= hit.source.global_position.x else -1
@@ -315,13 +754,13 @@ func _die() -> void:
 	_drop_loot()
 	died.emit(self)
 
+	body.texture = _textures["knockdown"] as Texture2D
 	var tween: Tween = create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(self, "modulate:a", 0.0, DEATH_FADE)
-	tween.tween_property(body, "rotation", -1.6 * float(facing), DEATH_FADE)
+	tween.tween_property(body, "position:y", body.position.y + 6.0, DEATH_FADE)
 	tween.chain().tween_callback(queue_free)
 
-## Лут: синие склянки маны и мясо.
 func _drop_loot() -> void:
 	var scene: PackedScene = load(LOOT_SCENE)
 	if scene == null:
@@ -343,7 +782,6 @@ func _spawn_pickup(scene: PackedScene, kind: int, offset: Vector2) -> void:
 	pickup.position = global_position + offset
 	parent.call_deferred("add_child", pickup)
 
-## Контракт захвата — одинаковый у всех целей.
 func can_be_grabbed() -> bool:
 	return _alive and not _is_attacking() and machine.get_state_name() != "Knockdown"
 
@@ -372,21 +810,99 @@ func on_thrown(direction: int) -> void:
 func _is_attacking() -> bool:
 	return machine.get_state_name() == "Attack"
 
-# --- Отрисовка ---
+# --- Сборка кадров и отрисовка ---
 
-func _update_visuals() -> void:
-	if _body_texture == null:
+func _build_textures() -> void:
+	if enemy_type == EnemyType.SKELETON:
+		_textures = {
+			"idle": [
+				PixelFactory.from_ascii(SKEL_IDLE_A, SKELETON_PALETTE),
+				PixelFactory.from_ascii(SKEL_IDLE_B, SKELETON_PALETTE),
+			],
+			"walk": [
+				PixelFactory.from_ascii(SKEL_WALK_0, SKELETON_PALETTE),
+				PixelFactory.from_ascii(SKEL_WALK_1, SKELETON_PALETTE),
+				PixelFactory.from_ascii(SKEL_WALK_2, SKELETON_PALETTE),
+				PixelFactory.from_ascii(SKEL_WALK_3, SKELETON_PALETTE),
+			],
+			"atk_windup": PixelFactory.from_ascii(SKEL_ATK_WINDUP, SKELETON_PALETTE),
+			"atk_active": PixelFactory.from_ascii(SKEL_ATK_ACTIVE, SKELETON_PALETTE),
+			"atk_recover": PixelFactory.from_ascii(SKEL_ATK_RECOVER, SKELETON_PALETTE),
+			"hurt": PixelFactory.from_ascii(SKEL_HURT, SKELETON_PALETTE),
+			"knockdown": PixelFactory.from_ascii(SKEL_KNOCKDOWN, SKELETON_PALETTE),
+		}
+	else:
+		_textures = {
+			"idle": [
+				PixelFactory.from_ascii(KNIGHT_IDLE_A, KNIGHT_PALETTE),
+				PixelFactory.from_ascii(KNIGHT_IDLE_B, KNIGHT_PALETTE),
+			],
+			"walk": [
+				PixelFactory.from_ascii(KNIGHT_WALK_0, KNIGHT_PALETTE),
+				PixelFactory.from_ascii(KNIGHT_WALK_1, KNIGHT_PALETTE),
+				PixelFactory.from_ascii(KNIGHT_WALK_2, KNIGHT_PALETTE),
+				PixelFactory.from_ascii(KNIGHT_WALK_3, KNIGHT_PALETTE),
+			],
+			"atk_windup": PixelFactory.from_ascii(KNIGHT_ATK_WINDUP, KNIGHT_PALETTE),
+			"atk_active": PixelFactory.from_ascii(KNIGHT_ATK_ACTIVE, KNIGHT_PALETTE),
+			"atk_recover": PixelFactory.from_ascii(KNIGHT_ATK_RECOVER, KNIGHT_PALETTE),
+			"hurt": PixelFactory.from_ascii(KNIGHT_HURT, KNIGHT_PALETTE),
+			"knockdown": PixelFactory.from_ascii(KNIGHT_KNOCKDOWN, KNIGHT_PALETTE),
+		}
+
+func _current_texture() -> Texture2D:
+	if not _alive:
+		return _textures["knockdown"] as Texture2D
+
+	var state_name: String = machine.get_state_name()
+	match state_name:
+		"Attack":
+			match _attack_phase:
+				AttackPhase.WINDUP:
+					return _textures["atk_windup"] as Texture2D
+				AttackPhase.ACTIVE:
+					return _textures["atk_active"] as Texture2D
+				_:
+					return _textures["atk_recover"] as Texture2D
+		"Hurt":
+			return _textures["hurt"] as Texture2D
+		"Knockdown":
+			return _textures["knockdown"] as Texture2D
+		"Chase":
+			if _is_moving:
+				var walk_frames: Array = _textures["walk"] as Array
+				var walk_speed: float = WALK_FRAME_TIME * (1.25 if enemy_type == EnemyType.KNIGHT else 1.0)
+				var index: int = int(_anim_time / walk_speed) % walk_frames.size()
+				return walk_frames[index] as Texture2D
+
+	var idle_frames: Array = _textures["idle"] as Array
+	var idle_index: int = int(_anim_time / IDLE_FRAME_TIME) % idle_frames.size()
+	return idle_frames[idle_index] as Texture2D
+
+func _update_visuals(delta: float) -> void:
+	_anim_time += delta
+	var texture: Texture2D = _current_texture()
+	if texture == null:
 		return
 
-	var is_knocked: bool = machine.get_state_name() == "Knockdown"
-	var texture_height: float = _body_texture.get_height() * _sprite_scale
-	body.rotation = -1.35 if is_knocked else 0.0
+	var state_name: String = machine.get_state_name()
+	var tilt: float = 0.0
+	var lift: float = 0.0
+	if state_name == "Attack":
+		tilt = -0.06 if _attack_phase == AttackPhase.WINDUP else 0.07
+	elif state_name == "Hurt":
+		tilt = -0.09
+	elif state_name == "Knockdown":
+		lift = 4.0
+
+	body.texture = texture
+	body.rotation = tilt * float(facing)
 	body.position = Vector2(
 		0.0,
-		-texture_height * 0.5 + (8.0 if is_knocked else 0.0)
+		-texture.get_height() * _sprite_scale * 0.5 + lift
 	)
 	body.flip_h = facing < 0
-	body.modulate = Color(1.0, 0.45, 0.45) if _flash_timer > 0.0 else Color.WHITE
+	body.modulate = Color(1.0, 0.25, 0.3) if _flash_timer > 0.0 else Color.WHITE
 
 	hitboxes.scale = Vector2(float(facing), 1.0)
 	slash.visible = _slash_visible
